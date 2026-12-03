@@ -6,6 +6,19 @@ import xarray as xr
 from abc import ABC, abstractmethod
 from typing import List, Dict, Optional
 
+class _CompatUnpickler(pickle.Unpickler):
+    """Unpickler that maps classes removed in pandas>=2 / numpy>=2 onto their
+    modern equivalents, so transforms pickled with older versions still load."""
+
+    def find_class(self, module, name):
+        if module == "pandas.core.indexes.numeric":
+            # Int64Index / UInt64Index / Float64Index / NumericIndex -> Index
+            import pandas as pd
+
+            return pd.Index
+        if module.startswith("numpy.core") and int(np.__version__.split(".")[0]) >= 2:
+            module = module.replace("numpy.core", "numpy._core", 1)
+        return super().find_class(module, name)
 
 class BaseTransform(ABC):
     @abstractmethod
@@ -82,7 +95,7 @@ class Transforms:
             Transforms: Transforms object
         """
         with open(filename, "rb") as f:
-            param_dict = pickle.load(f)
+            param_dict = _CompatUnpickler(f).load()
         transforms = []
         for key, value in param_dict.items():
             transforms.append(getattr(sys.modules[__name__], key)(**value))

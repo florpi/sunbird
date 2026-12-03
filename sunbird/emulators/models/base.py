@@ -58,7 +58,16 @@ class BaseModel(pl.LightningModule):
             map_location=torch.device("cpu"),
         )
         state_dict = weights_dict["state_dict"]
-        model.load_state_dict(state_dict, strict=False)
+        result = model.load_state_dict(state_dict, strict=False)
+        # Checkpoints trained before input/output standardisation buffers were
+        # added (pre May 2024) don't contain them; the buffers then default to
+        # ones, which would silently shift every input by -1. Disable the
+        # standardisation steps for such legacy checkpoints.
+        missing = set(result.missing_keys)
+        if {"mean_input", "std_input"} & missing:
+            model.standarize_input = False
+        if {"mean_output", "std_output"} & missing:
+            model.standarize_output = False
         return model
 
     def training_step(self, batch, batch_idx) -> float:
